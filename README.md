@@ -269,6 +269,27 @@ a different pod every time. That's what makes load balancing visible in "Send 20
 **On the day:** Docker Desktop running and Kubernetes green · `kubectl config use-context docker-desktop` ·
 ports 8080 and 8081 free · big terminal font · laptop plugged in · optional second terminal with `kubectl get pods -w`.
 
+### Quick notes for this laptop (verified workflow)
+
+Tested and passing on this machine — use these shortcuts instead of re-reading the whole setup:
+
+```
+First time (build images):  .\scripts\prep.ps1                 needs internet, one-time
+Sanity check (quick):       powershell -ExecutionPolicy Bypass -File scripts\selftest.ps1 -SkipBuild
+Full self-test (terminal):  run-selftest.cmd -SkipBuild        -SkipBuild passes through to selftest.ps1
+Full self-test (GUI):       double-click run-selftest.cmd      double-click can't pass args → runs build steps
+                            (harmless: Docker layer cache makes build steps near-instant)
+Cleanup after demo:         bash scripts/cleanup.sh            or: kubectl delete -f k8s/
+```
+
+Key facts to remember:
+
+- **Ports:** plain Docker mode → **8080** · Kubernetes mode → **8081**
+- Self-test passes when the summary ends with `RESULT: READY FOR THE SESSION` (full log: `selftest-results.txt`)
+- Cleanup removes containers, `demo-net` network and the chatbot Deployment/Service, but **keeps the 3 images** — re-running the demo needs no rebuild
+- Docker network `demo-net` is required for Part 1: container name resolution (`http://llm:11434`) only works on a user-defined network
+- Rolling update: old and new replicas coexist (`maxSurge: 1`, `maxUnavailable: 0` = zero downtime). `kubectl rollout undo` reuses the old **ReplicaSet**, but pods are always **brand new** (new names, fresh model warm-up) — nothing is cached at pod level
+
 ---
 
 ## 8. Files in this folder
