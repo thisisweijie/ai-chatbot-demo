@@ -60,6 +60,16 @@ PARTS 2–6: Kubernetes (many copies, managed for you)
 The key message for learners: **we never change the app between laptop and Kubernetes.** We build the images once and only
 change *how many* copies run and *who* looks after them.
 
+### What it looks like
+
+The chat page — every answer carries a badge showing which version, pod and model answered:
+
+![Chat page](screenshots/web-02-chat.png)
+
+"Send 20 requests" splits traffic across the pods (load balancing, Part 3 of the demo):
+
+![Load balancing](screenshots/web-03-loadbalancing.png)
+
 ---
 
 ## 2. What is containerized (and what isn't)
@@ -276,6 +286,7 @@ ai-chatbot-demo/
 │   ├── Dockerfile         the web image
 │   ├── server.py          gateway: chat streaming, whoami, healthz
 │   └── index.html         chat page + "Who's answering?" panel
+├── screenshots/           what the app looks like (used by this README)
 └── k8s/
     ├── chatbot-v1.yaml    Deployment (2 replicas) + Service, small model
     └── chatbot-v2.yaml    same, bigger model, for the rolling update
