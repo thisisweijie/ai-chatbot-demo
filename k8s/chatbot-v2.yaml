@@ -1,0 +1,102 @@
+# =====================================================================
+#  AI chatbot on Kubernetes (version 2: bigger, smarter model qwen2.5:1.5b)
+#
+#  Compared with chatbot-v1.yaml only these changed: model image (demo-llm:v2),
+#  APP_VERSION, MODEL_LABEL, memory request and change-cause.
+#  `kubectl apply -f` this file and Kubernetes does a ROLLING UPDATE with no downtime.
+#
+#  This one file describes the DESIRED STATE. Kubernetes keeps making it true.
+#    Part 1 - Deployment: WHAT to run and HOW MANY copies
+#    Part 2 - Service   : ONE front door that spreads users across the copies
+# =====================================================================
+
+# ---------- Part 1: Deployment ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chatbot
+  labels:
+    app: chatbot
+  annotations:
+    kubernetes.io/change-cause: "v2: bigger model qwen2.5:1.5b"
+spec:
+  replicas: 2                      # HOW MANY: always keep 2 copies running (kill one -> a new one appears)
+  selector:
+    matchLabels:
+      app: chatbot                 # "the pods I look after are the ones labelled app=chatbot"
+  strategy:
+    type: RollingUpdate            # HOW TO UPGRADE: replace pods gradually, never all at once
+    rollingUpdate:
+      maxSurge: 1                  #   start 1 new pod at a time...
+      maxUnavailable: 0            #   ...and never drop below 2 ready pods (= zero downtime)
+
+  # ----- The Pod template: what each copy looks like -----
+  template:
+    metadata:
+      labels:
+        app: chatbot
+    spec:
+      terminationGracePeriodSeconds: 20
+      containers:
+        # Container 1: the AI (built from model/Dockerfile)
+        - name: model
+          image: demo-llm:v2
+          imagePullPolicy: IfNotPresent    # use the image already built on this laptop
+          ports:
+            - containerPort: 11434
+          resources:
+            requests:                      # "reserve this much for me": the scheduler uses it to pick a machine
+              cpu: "500m"                  #   half a CPU core
+              memory: "1536Mi"
+            limits:
+              memory: "3Gi"                # never let one pod eat the whole machine
+
+        # Container 2: the chat page + gateway (built from web/Dockerfile)
+        # Same Pod = same network, so it reaches the AI at localhost:11434
+        - name: web
+          image: demo-web:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:                             # settings are passed in, NOT baked into the image
+            - name: APP_VERSION
+              value: "v2"
+            - name: MODEL_LABEL
+              value: "qwen2.5:1.5b"
+            - name: POD_NAME               # Kubernetes fills in the pod's own name
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          readinessProbe:                  # HEALTH CHECK: no traffic until the AI model is loaded
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 2
+          lifecycle:
+            preStop:                       # when shutting down, finish answers already in progress
+              exec:
+                command: ["sleep", "5"]
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              memory: "256Mi"
+---
+# ---------- Part 2: Service ----------
+apiVersion: v1
+kind: Service
+metadata:
+  name: chatbot
+spec:
+  type: LoadBalancer               # reachable from outside: Docker Desktop maps it to http://localhost:8081
+  selector:
+    app: chatbot                   # send traffic to any READY pod with this label
+  ports:
+    - port: 8081                   # the port users connect to
+      targetPort: 8080             # the port the web container listens on

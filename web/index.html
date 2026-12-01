@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Chatbot · Docker & Kubernetes demo</title>
+<style>
+  :root{
+    --blue:#4A86E8; --purple:#9900FF; --green:#78BE20; --red:#E5484D;
+    --ink:#1f2328; --muted:#6b6f76; --line:#e3e6ea; --tint:#EEF3FC; --bg:#ffffff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:Montserrat,"Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;align-items:baseline;gap:16px;padding:18px 28px 10px;flex-wrap:wrap}
+  header h1{margin:0;font-size:28px;font-weight:600;color:var(--blue)}
+  header .sub{color:var(--muted);font-size:15px}
+  main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:22px;padding:8px 28px 24px;height:calc(100% - 70px)}
+  .panel{border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;min-height:0}
+  .panel h2{margin:0;padding:14px 18px 6px;font-size:15px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  #log{flex:1;overflow:auto;padding:8px 18px 18px;display:flex;flex-direction:column;gap:12px}
+  .msg{max-width:88%;padding:12px 15px;border-radius:12px;font-size:18px;line-height:1.45;white-space:pre-wrap}
+  .user{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:4px}
+  .bot{align-self:flex-start;background:var(--tint);border-bottom-left-radius:4px}
+  .bot.err{background:#fdecec;color:#8a1c1f}
+  .badge{display:inline-flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px;color:var(--muted)}
+  .chip{border-radius:999px;padding:2px 10px;color:#fff;font-weight:600;font-size:12px}
+  .stats{font-size:12px;color:var(--muted);margin-top:6px}
+  .cursor::after{content:"▍";animation:blink 1s steps(1) infinite;color:var(--muted)}
+  @keyframes blink{50%{opacity:0}}
+  form{display:flex;gap:10px;padding:14px 18px;border-top:1px solid var(--line)}
+  input[type=text]{flex:1;font:inherit;font-size:18px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;outline:none}
+  input[type=text]:focus{border-color:var(--blue)}
+  button{font:inherit;font-size:15px;font-weight:600;border:0;border-radius:10px;padding:11px 16px;cursor:pointer;background:var(--blue);color:#fff}
+  button.ghost{background:#fff;color:var(--blue);border:1.5px solid var(--blue)}
+  button.on{background:var(--purple);border-color:var(--purple);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  .side{padding:0 18px 18px;overflow:auto}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 14px}
+  .hint{font-size:13px;color:var(--muted);margin:2px 0 10px}
+  .bars{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+  .bar{display:grid;grid-template-columns:1fr 46px;gap:8px;align-items:center;font-size:13px}
+  .bar .track{background:#f3f4f6;border-radius:8px;overflow:hidden;height:30px;position:relative}
+  .bar .fill{height:100%;border-radius:8px;transition:width .3s}
+  .bar .name{position:absolute;left:10px;top:6px;font-weight:600;color:#fff;font-size:13px;text-shadow:0 0 3px rgba(0,0,0,.35);white-space:nowrap}
+  .bar .n{font-weight:700;font-size:16px;text-align:right}
+  #strip{display:grid;grid-template-columns:repeat(40,1fr);gap:3px;margin:8px 0}
+  #strip div{aspect-ratio:1;border-radius:3px;background:#f0f1f3}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin-bottom:8px}
+  .legend span::before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+  .counters{display:flex;gap:18px;font-size:14px;margin:6px 0 4px}
+  .counters b{font-size:22px}
+  #pods{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .pod{display:flex;justify-content:space-between;font-size:13px;padding:7px 10px;border-radius:8px;background:#f7f8fa}
+  .pod b{font-family:Consolas,Menlo,monospace;font-weight:600}
+  @media (max-width:900px){main{grid-template-columns:1fr;height:auto}#log{min-height:50vh}}
+</style>
+</head>
+<body>
+<header>
+  <h1>🤖 Ask the AI</h1>
+  <span class="sub">A small LLM running in containers on this laptop · page served by <b id="servedBy">…</b></span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Chat</h2>
+    <div id="log">
+      <div class="msg bot">Hi! I'm a small language model running in a container on this laptop: no internet, no cloud. Ask me anything.</div>
+    </div>
+    <form id="f">
+      <input id="q" type="text" autocomplete="off" placeholder="e.g. Explain a container to a 10-year-old">
+      <button id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Who's answering?</h2>
+    <div class="side">
+      <p class="hint">Each request goes through the Kubernetes Service, which picks one of the running pods.</p>
+      <div class="row">
+        <button id="burst" class="ghost">Send 20 requests</button>
+        <button id="live" class="ghost">▶ Live traffic</button>
+        <button id="reset" class="ghost">Reset</button>
+      </div>
+
+      <div class="bars" id="bars"></div>
+
+      <div id="liveBox" style="display:none">
+        <div class="legend" id="legend"></div>
+        <div id="strip"></div>
+        <div class="counters">
+          <div>✅ <b id="ok">0</b> ok</div>
+          <div>❌ <b id="bad">0</b> failed</div>
+        </div>
+        <div class="hint">Pods seen in the last 5 seconds:</div>
+        <div id="pods"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const VERSION_COLORS = {v1:"#4A86E8", v2:"#9900FF", v3:"#78BE20"};
+const colorFor = v => VERSION_COLORS[v] || "#E0A100";
+const $ = id => document.getElementById(id);
+const chatHistory = [];
+let busy = false;
+
+function chip(meta){
+  return `<span class="chip" style="background:${colorFor(meta.version)}">${meta.version}</span>
+          <span>pod <b>${meta.pod}</b> · ${meta.model}</span>`;
+}
+
+fetch("/api/whoami").then(r=>r.json()).then(m=>{ $("servedBy").textContent = `${m.pod} (${m.version})`; }).catch(()=>{});
+
+// ---------------- chat ----------------
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("q").value.trim();
+  if (!text || busy) return;
+  busy = true; $("send").disabled = true; $("q").value = "";
+  addMsg("user", text);
+  chatHistory.push({role:"user", content:text});
+
+  const box = addMsg("bot", "");
+  const badge = document.createElement("div"); badge.className = "badge"; badge.textContent = "thinking…";
+  const body = document.createElement("div"); body.className = "cursor";
+  const stats = document.createElement("div"); stats.className = "stats";
+  box.append(badge, body, stats);
+
+  let answer = "";
+  try {
+    const res = await fetch("/api/chat", {method:"POST", headers:{"Content-Type":"application/json"},
+                                          body: JSON.stringify({messages: chatHistory})});
+    if (!res.ok) throw new Error((await res.json().catch(()=>({}))).error || res.statusText);
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, {stream:true});
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        if (!line.trim()) continue;
+        const m = JSON.parse(line);
+        if (m.meta) badge.innerHTML = chip(m.meta);
+        if (m.t) { answer += m.t; body.textContent = answer; scroll(); }
+        if (m.error) throw new Error(m.error);
+        if (m.done) stats.textContent = `${m.tokens} tokens in ${m.seconds}s on CPU`;
+      }
+    }
+    chatHistory.push({role:"assistant", content: answer});
+  } catch (err) {
+    box.classList.add("err");
+    body.textContent = (answer ? answer + "\n\n" : "") + "⚠️ " + err.message;
+    chatHistory.pop();
+  } finally {
+    body.classList.remove("cursor");
+    busy = false; $("send").disabled = false; $("q").focus();
+  }
+});
+
+function addMsg(who, text){
+  const d = document.createElement("div"); d.className = `msg ${who}`; d.textContent = text;
+  $("log").append(d); scroll(); return d;
+}
+function scroll(){ $("log").scrollTop = $("log").scrollHeight; }
+
+// ---------------- load-balancing view ----------------
+const tally = {};   // pod -> {n, version}
+function bump(meta){
+  const t = tally[meta.pod] || (tally[meta.pod] = {n:0, version:meta.version, model:meta.model});
+  t.n++; t.version = meta.version; drawBars();
+}
+function drawBars(){
+  const rows = Object.entries(tally).sort((a,b)=>a[0].localeCompare(b[0]));
+  const max = Math.max(1, ...rows.map(([,t])=>t.n));
+  $("bars").innerHTML = rows.map(([pod,t]) => `
+    <div class="bar"><div class="track">
+      <div class="fill" style="width:${Math.max(8, 100*t.n/max)}%;background:${colorFor(t.version)}"></div>
+      <div class="name">${pod} · ${t.version}</div></div><div class="n">${t.n}</div></div>`).join("");
+}
+async function who(){
+  const r = await fetch("/api/whoami?_=" + Math.random(), {cache:"no-store"});
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+$("burst").onclick = async () => {
+  $("burst").disabled = true;
+  for (let i = 0; i < 20; i++) { try { bump(await who()); } catch(e){} }
+  $("burst").disabled = false;
+};
+$("reset").onclick = () => {
+  for (const k in tally) delete tally[k]; drawBars();
+  okN = badN = 0; $("ok").textContent = 0; $("bad").textContent = 0;
+  cells.forEach(c => c.style.background = "#f0f1f3"); idx = 0; seen.clear(); drawPods();
+};
+
+// ---------------- live traffic ----------------
+const N = 160; const cells = [];
+for (let i = 0; i < N; i++) { const d = document.createElement("div"); $("strip").append(d); cells.push(d); }
+let idx = 0, okN = 0, badN = 0, timer = null;
+const seen = new Map();  // pod -> {t, version, model}
+$("legend").innerHTML = Object.entries(VERSION_COLORS).slice(0,2).map(([v,c]) =>
+  `<span style="--c:${c}">${v}</span>`).join("") + `<span style="--c:#E5484D">failed</span>`;
+
+function paint(color){
+  cells[idx % N].style.background = color;
+  cells[(idx + 1) % N].style.background = "#f0f1f3";
+  idx++;
+}
+function drawPods(){
+  const now = Date.now();
+  for (const [p, s] of seen) if (now - s.t > 5000) seen.delete(p);
+  $("pods").innerHTML = [...seen.entries()].sort().map(([p,s]) =>
+    `<div class="pod"><b>${p}</b><span><span class="chip" style="background:${colorFor(s.version)}">${s.version}</span> ${s.model}</span></div>`
+  ).join("") || `<div class="hint">none</div>`;
+}
+async function tick(){
+  try {
+    const m = await who();
+    okN++; $("ok").textContent = okN; paint(colorFor(m.version));
+    seen.set(m.pod, {t: Date.now(), version: m.version, model: m.model});
+  } catch (e) {
+    badN++; $("bad").textContent = badN; paint("#E5484D");
+  }
+  drawPods();
+}
+$("live").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; $("live").textContent = "▶ Live traffic"; $("live").classList.remove("on"); return; }
+  $("liveBox").style.display = "block";
+  timer = setInterval(tick, 250);
+  $("live").textContent = "■ Stop traffic"; $("live").classList.add("on");
+};
+</script>
+</body>
+</html>

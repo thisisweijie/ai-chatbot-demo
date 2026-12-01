@@ -1,0 +1,208 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "AI chatbot: from code to container to Kubernetes",
+  "steps": [
+    {
+      "title": "A typical GenAI chatbot",
+      "description": "## A typical GenAI chatbot = 2 parts\n\n- **Web app**: chat page + gateway (our Python code, `web/`)\n- **AI model**: Ollama runtime + the qwen2.5 LLM (`model/`)\n\nWe'll look at: the app → 2 Dockerfiles that containerize it → 1 YAML file that runs it on Kubernetes."
+    },
+    {
+      "file": "web/server.py",
+      "line": 14,
+      "selection": {
+        "start": {
+          "line": 1,
+          "character": 1
+        },
+        "end": {
+          "line": 14,
+          "character": 200
+        }
+      },
+      "title": "1. The app",
+      "description": "**A normal web app.** It serves a chat page and passes your question to the AI model, then streams the answer back."
+    },
+    {
+      "file": "web/server.py",
+      "line": 24,
+      "title": "1. The AI is a separate program",
+      "description": "The app doesn't *contain* the AI. It **calls** it at an address (`localhost:11434`)."
+    },
+    {
+      "file": "web/server.py",
+      "line": 143,
+      "selection": {
+        "start": {
+          "line": 131,
+          "character": 1
+        },
+        "end": {
+          "line": 143,
+          "character": 200
+        }
+      },
+      "title": "1. The AI call",
+      "description": "The whole AI call: model name + system prompt + your message, sent over HTTP.\n\n**Problem 1:** to run this on your laptop you'd need the right Python, Ollama, the right model, matching versions… *It works on my machine.*"
+    },
+    {
+      "file": "web/Dockerfile",
+      "line": 25,
+      "selection": {
+        "start": {
+          "line": 7,
+          "character": 1
+        },
+        "end": {
+          "line": 25,
+          "character": 200
+        }
+      },
+      "title": "2. Containerize the web app",
+      "description": "Six steps: `FROM` Python 3.12 → `WORKDIR` → `COPY` our code → `ENV` default settings → `USER nobody` → `CMD` what to run.\n\nSame pattern as the Node.js Dockerfile in the slides."
+    },
+    {
+      "file": "model/Dockerfile",
+      "line": 12,
+      "title": "3. Start from the Ollama image",
+      "description": "We didn't build an AI runtime. Its makers already containerized it, so we start **FROM** their image."
+    },
+    {
+      "file": "model/Dockerfile",
+      "line": 28,
+      "selection": {
+        "start": {
+          "line": 23,
+          "character": 1
+        },
+        "end": {
+          "line": 28,
+          "character": 200
+        }
+      },
+      "title": "3. Bake the model INTO the image",
+      "description": "**Key point:** during `docker build` we download the model *into the image*.\n\nRuntime + model = **one file**. Every copy is identical and it works offline. Problem 1 solved."
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 7,
+      "selection": {
+        "start": {
+          "line": 1,
+          "character": 1
+        },
+        "end": {
+          "line": 7,
+          "character": 200
+        }
+      },
+      "title": "4. Kubernetes: desired state",
+      "description": "This file describes **what we want**; Kubernetes keeps making it true.\n\nTwo parts: **Deployment** (what & how many) and **Service** (front door)."
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 19,
+      "title": "4. replicas: 2",
+      "description": "Always keep 2 copies. One crashes → a new one appears (**self-healing**). Need more → change the number (**scaling**).\n\n*Problem: unpredictable demand*"
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 27,
+      "selection": {
+        "start": {
+          "line": 23,
+          "character": 1
+        },
+        "end": {
+          "line": 27,
+          "character": 200
+        }
+      },
+      "title": "4. Rolling updates",
+      "description": "Upgrade one pod at a time, never below 2 ready → **zero downtime**.\n\n*Problem: many parts, changing fast*"
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 52,
+      "selection": {
+        "start": {
+          "line": 38,
+          "character": 1
+        },
+        "end": {
+          "line": 52,
+          "character": 200
+        }
+      },
+      "title": "4. One Pod, two containers",
+      "description": "Each copy is a **Pod** holding our two images: `model` and `web`. Same pod → they talk over `localhost` and are started, scaled and replaced together."
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 47,
+      "selection": {
+        "start": {
+          "line": 43,
+          "character": 1
+        },
+        "end": {
+          "line": 47,
+          "character": 200
+        }
+      },
+      "title": "4. Resource requests",
+      "description": "Each pod says what it needs. The **scheduler** uses this to pick a machine with room. That's how a cluster shares hardware, GPUs included.\n\n*Problem: costly GPUs sitting idle*"
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 75,
+      "selection": {
+        "start": {
+          "line": 70,
+          "character": 1
+        },
+        "end": {
+          "line": 75,
+          "character": 200
+        }
+      },
+      "title": "4. Readiness probe",
+      "description": "No traffic to a pod until its model is loaded."
+    },
+    {
+      "file": "k8s/chatbot-v1.yaml",
+      "line": 98,
+      "selection": {
+        "start": {
+          "line": 87,
+          "character": 1
+        },
+        "end": {
+          "line": 98,
+          "character": 200
+        }
+      },
+      "title": "4. Service = the front door",
+      "description": "One address (localhost:8081) that spreads users across whichever pods are **ready**."
+    },
+    {
+      "file": "k8s/chatbot-v2.yaml",
+      "line": 7,
+      "selection": {
+        "start": {
+          "line": 1,
+          "character": 1
+        },
+        "end": {
+          "line": 7,
+          "character": 200
+        }
+      },
+      "title": "4. Version 2",
+      "description": "Same file, bigger model image (`demo-llm:v2`) and new labels. `kubectl apply` → rolling update, no downtime."
+    },
+    {
+      "title": "That's it!",
+      "description": "## Our code + 2 Dockerfiles + 1 YAML file\n\nDocker made it **portable**. Kubernetes keeps it **running, scaled and up to date**.\n\n→ Now switch to the terminal: `DEMO-SCRIPT.md` Part 1."
+    }
+  ]
+}
